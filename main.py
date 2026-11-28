@@ -1,18 +1,16 @@
 import discord
 from discord.ext import commands
-from discord import app_commands
 import datetime
 import os
-from dotenv import load_dotenv
 
-load_dotenv()
+# VARIABLES DI RAILWAY
 TOKEN = os.getenv("DISCORD_TOKEN")
+PANEL_CHANNEL_ID = int(os.getenv("PANEL_CHANNEL_ID", "0"))
 
 intents = discord.Intents.default()
 intents.members = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-# Memoria servizio: user_id -> dati
 servizi = {}
 
 def format_tempo(secondi_totali):
@@ -26,7 +24,8 @@ class PannelloGICO(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="🟢 Entra in Servizio", style=discord.ButtonStyle.success, custom_id="entra")
+    # 1. ENTRA IN SERVIZIO
+    @discord.ui.button(label="Entra in Servizio", style=discord.ButtonStyle.success, custom_id="entra", emoji="🟢")
     async def entra(self, interaction: discord.Interaction, button: discord.ui.Button):
         user_id = interaction.user.id
         if user_id in servizi and servizi[user_id]["attivo"]:
@@ -46,11 +45,12 @@ class PannelloGICO(discord.ui.View):
             color=discord.Color.green()
         )
         embed.add_field(name="🕒 Ora inizio", value=datetime.datetime.now().strftime("%H:%M:%S"), inline=False)
-        embed.add_field(name="👮 Agente", value=interaction.user.display_name, inline=False)
         embed.set_footer(text="GDF - Guardia di Finanza | GICO")
-        await interaction.response.send_message(embed=embed)
+        # SOLO CHI HA PREMUTO LO VEDE
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="⏸️ Pausa", style=discord.ButtonStyle.secondary, custom_id="pausa")
+    # 2. PAUSA
+    @discord.ui.button(label="Pausa", style=discord.ButtonStyle.secondary, custom_id="pausa", emoji="⏸️")
     async def pausa(self, interaction: discord.Interaction, button: discord.ui.Button):
         user_id = interaction.user.id
         if user_id not in servizi or not servizi[user_id]["attivo"]:
@@ -67,14 +67,14 @@ class PannelloGICO(discord.ui.View):
 
         embed = discord.Embed(
             title="⏸️ GDF - GICO | SERVIZIO IN PAUSA",
-            description=f"**{interaction.user.mention}** ha messo in pausa il servizio.",
+            description="Hai messo in pausa il servizio.",
             color=discord.Color.orange()
         )
         embed.add_field(name="⏱️ Tempo fatto fino ad ora", value=format_tempo(servizi[user_id]["totale_secondi"]), inline=False)
-        embed.set_footer(text="Premi Continua Servizio per riprendere")
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="▶️ Continua Servizio", style=discord.ButtonStyle.primary, custom_id="continua")
+    # 3. CONTINUA SERVIZIO
+    @discord.ui.button(label="Continua Servizio", style=discord.ButtonStyle.primary, custom_id="continua", emoji="▶️")
     async def continua(self, interaction: discord.Interaction, button: discord.ui.Button):
         user_id = interaction.user.id
         if user_id not in servizi or not servizi[user_id]["attivo"]:
@@ -89,13 +89,14 @@ class PannelloGICO(discord.ui.View):
 
         embed = discord.Embed(
             title="▶️ GDF - GICO | SERVIZIO RIPRESO",
-            description=f"**{interaction.user.mention}** ha ripreso il servizio!",
+            description="Hai ripreso il servizio!",
             color=discord.Color.blue()
         )
         embed.add_field(name="⏱️ Tempo già fatto", value=format_tempo(servizi[user_id]["totale_secondi"]), inline=False)
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="🔴 Spegni Servizio", style=discord.ButtonStyle.danger, custom_id="spegni")
+    # 4. SPEGNI SERVIZIO
+    @discord.ui.button(label="Spegni Servizio", style=discord.ButtonStyle.danger, custom_id="spegni", emoji="🔴")
     async def spegni(self, interaction: discord.Interaction, button: discord.ui.Button):
         user_id = interaction.user.id
         if user_id not in servizi or not servizi[user_id]["attivo"]:
@@ -112,13 +113,12 @@ class PannelloGICO(discord.ui.View):
 
         embed = discord.Embed(
             title="🔴 GDF - GICO | SERVIZIO TERMINATO",
-            description=f"**{interaction.user.mention}** ha terminato il servizio.",
+            description="Hai terminato il servizio.",
             color=discord.Color.red()
         )
         embed.add_field(name="⏱️ Tempo totale di servizio", value=f"**{format_tempo(totale)}**", inline=False)
-        embed.add_field(name="👮 Agente", value=interaction.user.display_name, inline=False)
         embed.set_footer(text="GDF - Guardia di Finanza | GICO - Grazie per il servizio")
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
 @bot.event
 async def on_ready():
@@ -129,11 +129,18 @@ async def on_ready():
     except Exception as e:
         print(e)
 
-@bot.tree.command(name="pannello", description="Mostra il pannello servizio GDF GICO")
+# CMD IN CANALE A PARTE -> SPAWNA LI
+@bot.tree.command(name="pannello", description="Spawna il pannello servizio GDF GICO nel canale pannelli")
 async def pannello(interaction: discord.Interaction):
+    canale_pannello = bot.get_channel(PANEL_CHANNEL_ID)
+
+    if canale_pannello is None:
+        await interaction.response.send_message("❌ Errore: PANEL_CHANNEL_ID sbagliato su Railway!", ephemeral=True)
+        return
+
     embed = discord.Embed(
         title="🇮🇹 GDF - GUARDIA DI FINANZA | GICO",
-        description="**PANNELLO SERVIZIO**\n\nUsa i bottoni qui sotto per gestire il tuo servizio.\nIl bot conterà automaticamente secondi, minuti e ore.",
+        description="**PANNELLO SERVIZIO**\n\nUsa i bottoni qui sotto per gestire il tuo servizio.\nIl bot conterà automaticamente secondi, minuti e ore.\n\n*I messaggi di conferma li vedi solo tu.*",
         color=discord.Color.gold()
     )
     embed.add_field(name="🟢 Entra in Servizio", value="Inizia a contare il tempo", inline=False)
@@ -141,6 +148,11 @@ async def pannello(interaction: discord.Interaction):
     embed.add_field(name="▶️ Continua Servizio", value="Riprendi da dove eri rimasto", inline=False)
     embed.add_field(name="🔴 Spegni Servizio", value="Chiudi e vedi il totale", inline=False)
     embed.set_footer(text="GDF - GICO | Sistema Servizi")
-    await interaction.response.send_message(embed=embed, view=PannelloGICO())
+
+    # Spawna nel canale a parte
+    await canale_pannello.send(embed=embed, view=PannelloGICO())
+    
+    # A te dice solo OK, solo tu lo vedi
+    await interaction.response.send_message(f"✅ Pannello spawnato in {canale_pannello.mention}!", ephemeral=True)
 
 bot.run(TOKEN)
